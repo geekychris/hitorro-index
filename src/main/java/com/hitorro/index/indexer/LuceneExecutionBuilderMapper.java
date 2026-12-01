@@ -26,6 +26,8 @@ import com.hitorro.jsontypesystem.Type;
 import com.hitorro.jsontypesystem.executors.BaseProjectionFactoryMapper;
 import com.hitorro.jsontypesystem.executors.ExecutionBuilder;
 import com.hitorro.jsontypesystem.grouppredicates.GroupNameFilter;
+import com.hitorro.jsontypesystem.projections.plan.ErrorPolicy;
+import com.hitorro.jsontypesystem.projections.plan.ProjectionKindRegistry;
 import com.hitorro.util.core.iterator.mappers.BaseMapper;
 
 import java.util.function.Predicate;
@@ -36,6 +38,19 @@ import java.util.function.Predicate;
  */
 public class LuceneExecutionBuilderMapper extends BaseProjectionFactoryMapper<LuceneIndexerAction> {
     public static BaseMapper<Type, ExecutionBuilder> me = new LuceneExecutionBuilderMapper();
+
+    static {
+        // HITORRO-4: hitorro-index adding its own backend-specific kind ("lucene") to the one
+        // cross-module registration point jsontypesystem's Type.java now drives its static block
+        // from, instead of jsontypesystem needing to know Lucene exists. Triggered by the static
+        // reference to `me` above/below (and by JVSLuceneIndexWriter's own `me` reference), which
+        // forces this class's static initializer to run before anyone looks "lucene" up.
+        ProjectionKindRegistry.register("lucene",
+                () -> (Predicate<BaseT>) GroupNameFilter.indexFilter,
+                LuceneIndexerFactory::new,
+                ErrorPolicy.FAIL,
+                PlanLuceneIndexerFactory::new);
+    }
 
     public LuceneExecutionBuilderMapper() {
         predicate = (Predicate<BaseT>) GroupNameFilter.indexFilter;

@@ -70,6 +70,25 @@ public class LuceneFieldTypes {
     /**
      * Load configuration from JSON file.
      * Fails gracefully if configuration is not available (e.g., in test environments).
+     *
+     * <p>HITORRO-4: this used to swallow {@code Throwable} unconditionally, which hid
+     * real failures (e.g. a {@code lucene_fields.json} that was found but is
+     * syntactically broken, or a genuine I/O error) behind the same silent
+     * empty-map fallback used for "no Hitorro config system here at all."
+     *
+     * <p>The "not configured" case -- no {@code HT_BIN}/base dir, or the config file
+     * simply doesn't exist -- resolves without the lookup chain ever throwing: a
+     * missing file makes {@code HashCache.get("lucene_fields")} return {@code null}
+     * cleanly (see the structurally identical {@code SolrFieldTypes}/
+     * {@code Name2SolrFieldTypesMapper} pair in hitorro-jsontypesystem, which has no
+     * try/catch at all around the same lookup and just checks for a {@code null}
+     * node). The one documented way an unconfigured environment surfaces as an
+     * exception here is a {@link NullPointerException} from the
+     * {@code EnvBaseFiles}/{@code BaseFile} chain when no base directory is resolvable
+     * at all -- that's the only case we still swallow. Anything else escaping this
+     * block (malformed JSON once a file genuinely was found, a real I/O failure, an
+     * {@link Error}) is a loud, unexpected failure and is allowed to propagate instead
+     * of silently producing an empty, "looks fine" field-type map.
      */
     private void loadConfiguration() {
         try {
@@ -83,10 +102,10 @@ public class LuceneFieldTypes {
             if (node != null) {
                 loadFrom(node);
             }
-        } catch (Throwable t) {
-            // Configuration not available - use empty map
-            // This can happen in test environments without full Hitorro setup
-            // Tests that don't use type-based projection will work fine
+        } catch (NullPointerException e) {
+            // No Hitorro base-dir/config system resolvable at all (e.g. HT_BIN unset
+            // in a test environment) - use empty map. Tests that don't use
+            // type-based projection will work fine with no field types loaded.
         }
     }
 

@@ -26,6 +26,7 @@ import org.apache.lucene.analysis.DelegatingAnalyzerWrapper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -48,7 +49,21 @@ public class FieldPatternAnalyzerWrapper extends DelegatingAnalyzerWrapper {
     
     private final Analyzer defaultAnalyzer;
     private final List<FieldPattern> patterns;
-    
+
+    /**
+     * Resolved analyzer per field name, so repeat calls for the same field
+     * skip the linear regex scan over {@link #patterns} entirely.
+     */
+    private final ConcurrentHashMap<String, Analyzer> resolvedAnalyzerCache = new ConcurrentHashMap<>();
+
+    /**
+     * {@link com.hitorro.index.analysis.NERMarkupLanguageAnalyzer} instances
+     * keyed by language code, so every {@code textmarkup_<lang>_*} field
+     * sharing a language shares one analyzer instance instead of allocating
+     * a fresh one per field per call.
+     */
+    private final ConcurrentHashMap<String, Analyzer> markupLanguageAnalyzerCache = new ConcurrentHashMap<>();
+
     /**
      * Pattern for matching field name suffixes to analyzer types.
      */
@@ -110,7 +125,18 @@ public class FieldPatternAnalyzerWrapper extends DelegatingAnalyzerWrapper {
     
     @Override
     protected Analyzer getWrappedAnalyzer(String fieldName) {
-        // Try to match field name against patterns
+        Analyzer cached = resolvedAnalyzerCache.get(fieldName);
+        if (cached != null) {
+            return cached;
+        }
+        return resolvedAnalyzerCache.computeIfAbsent(fieldName, this::resolveAnalyzer);
+    }
+
+    /**
+     * Linear regex scan over {@link #patterns}, performed at most once per
+     * distinct field name -- the result is memoized by {@link #getWrappedAnalyzer}.
+     */
+    private Analyzer resolveAnalyzer(String fieldName) {
         for (FieldPattern fp : patterns) {
             if (fp.pattern.matcher(fieldName).matches()) {
                 Analyzer analyzer = getAnalyzerForPattern(fp);
@@ -119,7 +145,7 @@ public class FieldPatternAnalyzerWrapper extends DelegatingAnalyzerWrapper {
                 }
             }
         }
-        
+
         // Fall back to default analyzer
         return defaultAnalyzer;
     }
@@ -144,7 +170,8 @@ public class FieldPatternAnalyzerWrapper extends DelegatingAnalyzerWrapper {
                 // text_XX_m and textmarkup_XX_m produce identical
                 // terms for bracket-free input.
                 if (fp.language != null) {
-                    return new com.hitorro.index.analysis.NERMarkupLanguageAnalyzer(fp.language);
+                    return markupLanguageAnalyzerCache.computeIfAbsent(fp.language,
+                            lang -> new com.hitorro.index.analysis.NERMarkupLanguageAnalyzer(lang));
                 }
                 return LuceneAnalyzerRegistry.getTypeAnalyzer("textmarkup");
 

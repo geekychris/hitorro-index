@@ -22,6 +22,7 @@
 package com.hitorro.index.indexer;
 
 import com.hitorro.index.config.LuceneFieldTypes;
+import com.hitorro.index.testsupport.HtTestConfig;
 import com.hitorro.jsontypesystem.JVS;
 import com.hitorro.jsontypesystem.Type;
 import com.hitorro.jsontypesystem.executors.ExecutionBuilder;
@@ -53,6 +54,10 @@ class LuceneKindRegistryWiringTest {
                 {"fields": [
                   {"name": "identifier", "i18n": false, "isid": true, "stored": true, "indexed": true, "tokenized": false, "docValues": true}
                 ]}"""));
+        // Load Type first, so "lucene" registers after Type's static initialiser has run (the case
+        // projectionCacheSeesTheLateLuceneKind checks). In other test classes Type may already be
+        // loaded; either way the order here is Type, then the "lucene" registration.
+        assertThat(Type.projectionCache).isNotNull();
         // Touching LuceneExecutionBuilderMapper (indirectly, via JVSLuceneIndexWriter's own static
         // field in real use, or directly here) runs its static registration block.
         Class.forName(LuceneExecutionBuilderMapper.class.getName());
@@ -78,8 +83,17 @@ class LuceneKindRegistryWiringTest {
     }
 
     @Test
+    @DisplayName("Type.projectionCache resolves \"lucene\", although it registers after Type has loaded")
+    void projectionCacheSeesTheLateLuceneKind() {
+        // Type's static initialiser used to copy the registry once, before this module's static
+        // block had registered "lucene", so Type.projectionCache.get("lucene") returned null.
+        assertThat(Type.projectionCache.get("lucene")).isNotNull();
+    }
+
+    @Test
     @DisplayName("ProjectionKindRegistry.compile(\"lucene\", type) produces the same Lucene field as the direct mapper")
     void compiledPlanMatchesDirectMapper() throws Exception {
+        HtTestConfig.assumeCoreTypes();
         Type type = buildType("""
                 {"name": "lucene_registry_wiring_test", "fields": [
                   {"name": "did", "type": "core_string",

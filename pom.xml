@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.hitorro</groupId><artifactId>hitorro-index</artifactId><version>4.0.0</version>
+    <groupId>com.hitorro</groupId><artifactId>hitorro-index</artifactId><version>4.1.0</version>
     <packaging>jar</packaging>
 
     <name>Hitorro Lucene Index Integration</name>
@@ -17,6 +17,12 @@
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
         <hitorro.version>4.0.0</hitorro.version>
+        <!-- HITORRO-4: the PLAN projection engine and ProjectionKindRegistry are new in
+             jsontypesystem 4.1.0, which needs hitorro-core 4.1.0. hitorro-util 4.0.0 (above) still
+             brings jsontypesystem 4.0.0 and core 4.0.0 transitively; the direct dependencies below
+             win over those (nearest declaration). -->
+        <hitorro-core.version>4.1.0</hitorro-core.version>
+        <hitorro-jsontypesystem.version>4.1.0</hitorro-jsontypesystem.version>
         <lucene.version>9.12.0</lucene.version>
         <reactor.version>3.6.11</reactor.version>
     </properties>
@@ -435,6 +441,18 @@
             <artifactId>hitorro-util</artifactId>
             <version>${hitorro.version}</version>
         </dependency>
+        <!-- Declared directly: this module imports com.hitorro.jsontypesystem (including
+             projections.plan) and hitorro-core classes itself. -->
+        <dependency>
+            <groupId>com.hitorro</groupId>
+            <artifactId>hitorro-jsontypesystem</artifactId>
+            <version>${hitorro-jsontypesystem.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.hitorro</groupId>
+            <artifactId>hitorro-core</artifactId>
+            <version>${hitorro-core.version}</version>
+        </dependency>
 
         <!-- Apache Lucene Core -->
         <dependency>
@@ -495,6 +513,13 @@
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <version>5.11.4</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Test support: HtBinFallback (src/test) is a LauncherSessionListener. -->
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+            <version>1.11.4</version>
             <scope>test</scope>
         </dependency>
         <dependency>

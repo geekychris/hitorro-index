@@ -22,16 +22,18 @@
 package com.hitorro.index.indexer;
 
 import com.hitorro.index.config.LuceneFieldTypes;
+import com.hitorro.index.testsupport.EngineFlag;
+import com.hitorro.index.testsupport.HtTestConfig;
 import com.hitorro.jsontypesystem.JVS;
 import com.hitorro.jsontypesystem.Type;
 import com.hitorro.jsontypesystem.executors.ExecutionBuilder;
-import com.hitorro.jsontypesystem.projections.plan.ProjectionEngine;
 import com.hitorro.util.json.JsonMappers;
 import com.hitorro.util.json.String2JsonMapper;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.IndexableField;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -72,9 +74,17 @@ class LuceneIndexProjectionDifferentialTest {
                 ]}"""));
     }
 
+    private EngineFlag engineFlag;
+
+    @BeforeEach
+    void setUp() {
+        engineFlag = EngineFlag.save();
+        HtTestConfig.assumeCoreTypes();
+    }
+
     @AfterEach
-    void clearFlag() {
-        System.clearProperty(ProjectionEngine.PROPERTY);
+    void restoreEngineFlag() {
+        engineFlag.restore();
     }
 
     private static Type buildType(String json) {
@@ -123,10 +133,10 @@ class LuceneIndexProjectionDifferentialTest {
         String payload = "{\"did\":\"doc-042\",\"title\":\"hello world\","
                 + "\"body\":\"<PERSON>Chris</PERSON> went home\",\"views\":\"7\"}";
 
-        System.clearProperty(ProjectionEngine.PROPERTY);
+        EngineFlag.useLegacy();
         List<String> legacy = describe(project(type, payload));
 
-        System.setProperty(ProjectionEngine.PROPERTY, ProjectionEngine.PLAN_VALUE);
+        EngineFlag.usePlan();
         List<String> plan = describe(project(type, payload));
 
         assertThat(plan).isEqualTo(legacy);
@@ -142,7 +152,7 @@ class LuceneIndexProjectionDifferentialTest {
                    "groups": [{"name": "index", "method": "no_such_method"}]}
                 ]}""");
 
-        System.setProperty(ProjectionEngine.PROPERTY, ProjectionEngine.PLAN_VALUE);
+        EngineFlag.usePlan();
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> new LuceneExecutionBuilderMapper().apply(type));
     }

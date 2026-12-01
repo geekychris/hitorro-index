@@ -22,16 +22,18 @@
 package com.hitorro.index.indexer;
 
 import com.hitorro.index.config.LuceneFieldTypes;
+import com.hitorro.index.testsupport.EngineFlag;
+import com.hitorro.index.testsupport.HtTestConfig;
 import com.hitorro.jsontypesystem.JVS;
 import com.hitorro.jsontypesystem.Type;
 import com.hitorro.jsontypesystem.executors.ExecutionBuilder;
-import com.hitorro.jsontypesystem.projections.plan.ProjectionEngine;
 import com.hitorro.util.json.JsonMappers;
 import com.hitorro.util.json.String2JsonMapper;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.IndexableField;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -43,10 +45,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the gap called out in review: no characterization test previously exercised the real Lucene
  * field-level output (as opposed to jsontypesystem's own synthetic "index" kind).
  *
- * <p>Field-type config is injected directly via {@link LuceneFieldTypes#loadFrom}, the documented
- * test-bypass entry point — no {@code HT_BIN}/{@code EnvBaseFiles} install is needed. {@code Type}
- * objects are built inline from JSON, the same self-contained pattern
- * {@code ProjectionIntegrationTest} already uses, so this runs in any container.</p>
+ * <p>Lucene field types are injected with {@link LuceneFieldTypes#loadFrom}, so they need no
+ * {@code HT_BIN}. The {@code Type}s are built inline from JSON, but their fields use the core types
+ * ({@code core_string}), which load from {@code $HT_BIN/config/types}; {@link HtTestConfig} skips the
+ * tests when those are missing, and {@code HtBinFallback} supplies them on a plain checkout.</p>
  */
 @DisplayName("LuceneExecutionBuilderMapper (legacy path): characterization")
 class LuceneExecutionBuilderMapperCharacterizationTest {
@@ -64,9 +66,19 @@ class LuceneExecutionBuilderMapperCharacterizationTest {
                 ]}"""));
     }
 
+    private EngineFlag engineFlag;
+
+    @BeforeEach
+    void setUp() {
+        engineFlag = EngineFlag.save();
+        // This class pins the legacy path, whatever engine the run was started with.
+        EngineFlag.useLegacy();
+        HtTestConfig.assumeCoreTypes();
+    }
+
     @AfterEach
-    void clearFlag() {
-        System.clearProperty(ProjectionEngine.PROPERTY);
+    void restoreEngineFlag() {
+        engineFlag.restore();
     }
 
     private static Type buildType(String json) {

@@ -35,11 +35,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  * {@code HT_BIN} set) and "a config file was found but is broken" produced
  * the exact same silent, empty-map result.
  *
- * <p>This test environment has no {@code HT_BIN}/base-dir configured (same as
- * CI), which is exactly the "not configured" case the narrowed catch must
- * still swallow cleanly: {@link LuceneFieldTypes#getInstance()} must not
- * throw and must come up with an empty (but queryable, returning
- * {@code null} per-name) registry.
+ * <p>The test runs without a {@code lucene_fields.json} under {@code HT_BIN}
+ * (surefire does not set {@code HT_BIN}; on a plain checkout the test fixture
+ * only supplies core types), which is the "not configured" case: the lookup
+ * returns {@code null} and {@link LuceneFieldTypes#getInstance()} must not
+ * throw, and must come up with a registry that answers {@code null} for an
+ * unknown name.
  *
  * <p>The "configured but broken" (malformed JSON / real I/O error) side of
  * the fix is in the exception-narrowing of {@code loadConfiguration()}
@@ -55,11 +56,8 @@ class LuceneFieldTypesTest {
 
     @Test
     void getInstanceDoesNotThrowWhenNoHitorroConfigSystemIsAvailable() {
-        // No HT_BIN is set in this test environment (mirrors CI / a bare
-        // test sandbox). loadConfiguration()'s narrowed catch must still
-        // swallow whatever that unconfigured EnvBaseFiles/BaseFile chain
-        // throws (an NPE) rather than letting LuceneFieldTypes.getInstance()
-        // blow up for every test that merely touches field-type lookups.
+        // No usable lucene_fields.json here (see class comment). getInstance()
+        // must not blow up for every test that merely touches field-type lookups.
         LuceneFieldTypes instance = LuceneFieldTypes.getInstance();
         assertNotNull(instance, "getInstance() must not throw when no Hitorro config system is present");
 

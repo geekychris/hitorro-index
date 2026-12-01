@@ -29,6 +29,7 @@ import com.hitorro.jsontypesystem.Group;
 import com.hitorro.jsontypesystem.executors.ExecutionBuilder;
 import com.hitorro.jsontypesystem.executors.ExecutorAction;
 import com.hitorro.jsontypesystem.executors.ProjectionContext;
+import com.hitorro.util.core.string.Fmt;
 import com.hitorro.util.json.keys.propaccess.Propaccess;
 import com.hitorro.util.json.keys.propaccess.PropaccessError;
 
@@ -48,6 +49,16 @@ public class LuceneIndexerAction implements ExecutorAction<ExecutionBuilder> {
         LuceneFieldTypes lfts = LuceneFieldTypes.getInstance();
         method = group.getMethod();
         lft = lfts.get(method);
+        // HITORRO-4 quick win: fail loudly at plan-build time -- same fix already applied to
+        // jsontypesystem's IndexerAction -- instead of silently building a plan that then no-ops
+        // on every subsequent project() call for this field.
+        if (lft == null) {
+            throw new IllegalStateException(Fmt.S(
+                    "Cannot build Lucene index plan for field '%s' (path %s): index method '%s' has "
+                            + "no entry in lucene_fields.json. A plan built with a null field type "
+                            + "would silently skip this field on every subsequent projection call "
+                            + "instead of failing at build time.", field.getName(), path, method));
+        }
     }
 
     public void project(ProjectionContext pc, Propaccess path, final boolean isMulti, final String lang) {
@@ -56,12 +67,7 @@ public class LuceneIndexerAction implements ExecutorAction<ExecutionBuilder> {
             throw new IllegalArgumentException("ProjectionContext must be LuceneProjectionContext for Lucene indexing");
         }
         LuceneProjectionContext lpc = (LuceneProjectionContext) pc;
-        
-        // Skip if field type not configured
-        if (lft == null) {
-            return;
-        }
-        
+
         try {
             JsonNode val = lpc.source.get(path);
 

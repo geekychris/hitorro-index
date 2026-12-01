@@ -42,7 +42,23 @@ public class LuceneExecutionBuilderMapper extends BaseProjectionFactoryMapper<Lu
     }
 
     @Override
+    protected boolean supportsPlanEngine() {
+        // HITORRO-4: real Lucene indexing is ported to the PLAN engine (PlanLuceneIndexerAction +
+        // LuceneSink) and differentially proven against the legacy LuceneIndexerAction path by
+        // LuceneIndexProjectionDifferentialTest over the demo corpus.
+        return true;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
     public ExecutionBuilder<LuceneIndexerAction> getFactory() {
+        // Both LuceneIndexerAction and PlanLuceneIndexerAction are plain ExecutorActions stored in
+        // an untyped ExecutorAction[] by ExecutionNode (same cast the jsontypesystem
+        // IndexExecutionBuilderMapper already relies on) -- nothing downstream narrows an element
+        // back to LuceneIndexerAction specifically.
+        if (usePlanEngine()) {
+            return new ExecutionBuilder(new PlanLuceneIndexerFactory());
+        }
         return new ExecutionBuilder(new LuceneIndexerFactory());
     }
 }

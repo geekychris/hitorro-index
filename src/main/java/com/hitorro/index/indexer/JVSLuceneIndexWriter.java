@@ -45,7 +45,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 import com.hitorro.util.json.JsonValues;
 
 /**
@@ -58,8 +57,17 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
     private final IndexWriter indexWriter;
     private final IndexConfig config;
     private final FacetsConfig facetsConfig;
-    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
-    
+
+    /**
+     * Guards only the read-check-create sequence in {@link #ensureFacetConfigured}.
+     * The Lucene {@link IndexWriter} itself is already thread-safe, so the
+     * document/commit/flush/close methods below call straight into it without
+     * any additional locking (see HITORRO-4: the {@code ReentrantReadWriteLock}
+     * that used to wrap every method here was write-lock-only -- a plain mutex
+     * around an already-thread-safe IndexWriter -- and has been removed).
+     */
+    private final Object facetConfigLock = new Object();
+
     // Cache for execution builders per type
     private static final HashCache<Type, ExecutionBuilder> executionBuilderCache =
             Type.getExecBuilderCache("lucene", LuceneExecutionBuilderMapper.me);
@@ -73,7 +81,9 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
 
     /** Register a facet field as multi-valued (call during indexing setup or lazily). */
     private void ensureFacetConfigured(String fieldName) {
-        facetsConfig.setMultiValued(fieldName, true);
+        synchronized (facetConfigLock) {
+            facetsConfig.setMultiValued(fieldName, true);
+        }
     }
 
     /**
@@ -118,25 +128,20 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
             doc.add(new org.apache.lucene.document.StoredField("_source", sourceJson(jvs.getJsonNode())));
         }
 
-        lock.writeLock().lock();
-        try {
-            // Try to extract document ID for update/replace logic
-            String docId = extractDocumentId(jvs);
+        // Try to extract document ID for update/replace logic
+        String docId = extractDocumentId(jvs);
 
-            if (docId != null) {
-                // Add a special _uid field for guaranteed uniqueness
-                doc.add(new org.apache.lucene.document.StringField(
-                    "_uid", docId, org.apache.lucene.document.Field.Store.YES));
-                indexWriter.updateDocument(new Term("_uid", docId), doc);
-            } else {
-                indexWriter.addDocument(doc);
-            }
+        if (docId != null) {
+            // Add a special _uid field for guaranteed uniqueness
+            doc.add(new org.apache.lucene.document.StringField(
+                "_uid", docId, org.apache.lucene.document.Field.Store.YES));
+            indexWriter.updateDocument(new Term("_uid", docId), doc);
+        } else {
+            indexWriter.addDocument(doc);
+        }
 
-            if (config.isAutoCommit()) {
-                // Auto-commit will be handled by periodic commit
-            }
-        } finally {
-            lock.writeLock().unlock();
+        if (config.isAutoCommit()) {
+            // Auto-commit will be handled by periodic commit
         }
     }
 
@@ -253,36 +258,31 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
      *                      If null, uses the indexed documents themselves.
      */
     public void indexDocuments(List<JVS> documents, List<tools.jackson.databind.JsonNode> sourceDocs) throws IOException {
-        lock.writeLock().lock();
-        try {
-            for (int i = 0; i < documents.size(); i++) {
-                JVS jvs = documents.get(i);
-                Document doc = projectToLuceneDocument(jvs);
+        for (int i = 0; i < documents.size(); i++) {
+            JVS jvs = documents.get(i);
+            Document doc = projectToLuceneDocument(jvs);
 
-                // Store _source: use clean source doc if provided, otherwise the indexed doc
-                if (config.isStoreSource()) {
-                    tools.jackson.databind.JsonNode sourceNode = (sourceDocs != null && i < sourceDocs.size())
-                            ? sourceDocs.get(i) : jvs.getJsonNode();
-                    doc.add(new org.apache.lucene.document.StoredField("_source", sourceJson(sourceNode)));
-                }
-
-                // Extract document ID and use update logic for each document
-                String docId = extractDocumentId(jvs);
-
-                if (docId != null) {
-                    // Add _uid field for guaranteed uniqueness
-                    doc.add(new org.apache.lucene.document.StringField(
-                        "_uid", docId, org.apache.lucene.document.Field.Store.YES));
-
-                    // Use _uid field for document replacement
-                    indexWriter.updateDocument(new Term("_uid", docId), doc);
-                } else {
-                    // No ID found, just add document
-                    indexWriter.addDocument(doc);
-                }
+            // Store _source: use clean source doc if provided, otherwise the indexed doc
+            if (config.isStoreSource()) {
+                tools.jackson.databind.JsonNode sourceNode = (sourceDocs != null && i < sourceDocs.size())
+                        ? sourceDocs.get(i) : jvs.getJsonNode();
+                doc.add(new org.apache.lucene.document.StoredField("_source", sourceJson(sourceNode)));
             }
-        } finally {
-            lock.writeLock().unlock();
+
+            // Extract document ID and use update logic for each document
+            String docId = extractDocumentId(jvs);
+
+            if (docId != null) {
+                // Add _uid field for guaranteed uniqueness
+                doc.add(new org.apache.lucene.document.StringField(
+                    "_uid", docId, org.apache.lucene.document.Field.Store.YES));
+
+                // Use _uid field for document replacement
+                indexWriter.updateDocument(new Term("_uid", docId), doc);
+            } else {
+                // No ID found, just add document
+                indexWriter.addDocument(doc);
+            }
         }
     }
 
@@ -296,13 +296,7 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
      */
     public void updateDocument(String idField, String idValue, JVS jvs) throws IOException {
         Document doc = projectToLuceneDocument(jvs);
-        
-        lock.writeLock().lock();
-        try {
-            indexWriter.updateDocument(new Term(idField, idValue), doc);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        indexWriter.updateDocument(new Term(idField, idValue), doc);
     }
 
     /**
@@ -313,12 +307,7 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
      * @throws IOException if deletion fails
      */
     public void deleteDocument(String idField, String idValue) throws IOException {
-        lock.writeLock().lock();
-        try {
-            indexWriter.deleteDocuments(new Term(idField, idValue));
-        } finally {
-            lock.writeLock().unlock();
-        }
+        indexWriter.deleteDocuments(new Term(idField, idValue));
     }
 
     /**
@@ -327,12 +316,7 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
      * @throws IOException if deletion fails
      */
     public void deleteAll() throws IOException {
-        lock.writeLock().lock();
-        try {
-            indexWriter.deleteAll();
-        } finally {
-            lock.writeLock().unlock();
-        }
+        indexWriter.deleteAll();
     }
 
     /**
@@ -341,12 +325,7 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
      * @throws IOException if commit fails
      */
     public void commit() throws IOException {
-        lock.writeLock().lock();
-        try {
-            indexWriter.commit();
-        } finally {
-            lock.writeLock().unlock();
-        }
+        indexWriter.commit();
     }
 
     /**
@@ -355,12 +334,7 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
      * @throws IOException if flush fails
      */
     public void flush() throws IOException {
-        lock.writeLock().lock();
-        try {
-            indexWriter.flush();
-        } finally {
-            lock.writeLock().unlock();
-        }
+        indexWriter.flush();
     }
 
     /**
@@ -654,11 +628,6 @@ public class JVSLuceneIndexWriter implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        lock.writeLock().lock();
-        try {
-            indexWriter.close();
-        } finally {
-            lock.writeLock().unlock();
-        }
+        indexWriter.close();
     }
 }

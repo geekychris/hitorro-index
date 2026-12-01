@@ -190,12 +190,42 @@ public class FieldPatternAnalyzerWrapperTest {
     @Test
     public void testTextMarkupField() throws Exception {
         FieldPatternAnalyzerWrapper wrapper = new FieldPatternAnalyzerWrapper(new StandardAnalyzer());
-        
+
         // Textmarkup should use same analyzer as text
         List<String> tokensText = analyze(wrapper, "content.text_en_m", "running quickly");
         List<String> tokensMarkup = analyze(wrapper, "content.textmarkup_en_m", "running quickly");
-        
+
         // Both should produce same analysis
         assertEquals(tokensText, tokensMarkup, "Text and textmarkup should use same analyzer");
+    }
+
+    @Test
+    public void testResolvedAnalyzerIsMemoizedPerFieldName() throws Exception {
+        FieldPatternAnalyzerWrapper wrapper = new FieldPatternAnalyzerWrapper(new StandardAnalyzer());
+
+        // Repeated lookups for the same field name must skip the regex scan
+        // and return the identical cached Analyzer instance.
+        Analyzer first = wrapper.getWrappedAnalyzer("samefield.text_en_s");
+        Analyzer second = wrapper.getWrappedAnalyzer("samefield.text_en_s");
+
+        assertSame(first, second, "Repeated getWrappedAnalyzer calls for the same field name"
+                + " should return the identical cached Analyzer instance");
+    }
+
+    @Test
+    public void testTextMarkupFieldsShareAnalyzerInstancePerLanguage() throws Exception {
+        FieldPatternAnalyzerWrapper wrapper = new FieldPatternAnalyzerWrapper(new StandardAnalyzer());
+
+        // Two different textmarkup fields in the same language should share
+        // the same NERMarkupLanguageAnalyzer instance.
+        Analyzer enField1 = wrapper.getWrappedAnalyzer("title.textmarkup_en_s");
+        Analyzer enField2 = wrapper.getWrappedAnalyzer("body.textmarkup_en_m");
+        assertSame(enField1, enField2, "Two different textmarkup_en fields should share one"
+                + " NERMarkupLanguageAnalyzer instance");
+
+        // A different language must get a different analyzer instance.
+        Analyzer deField = wrapper.getWrappedAnalyzer("title.textmarkup_de_s");
+        assertNotSame(enField1, deField, "textmarkup_en and textmarkup_de must not share an"
+                + " analyzer instance");
     }
 }

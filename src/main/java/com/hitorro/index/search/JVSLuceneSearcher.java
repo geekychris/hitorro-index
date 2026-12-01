@@ -76,14 +76,29 @@ public class JVSLuceneSearcher implements AutoCloseable {
      * @throws IOException if index cannot be opened
      */
     public JVSLuceneSearcher(IndexConfig config, Type type, String defaultLang) throws IOException {
+        this(config, type, defaultLang, DirectoryReader.open(config.getDirectory()));
+    }
+
+    /**
+     * Create a searcher directly from an already-opened {@link DirectoryReader}.
+     * Used by {@link #refresh()} so the reader returned by
+     * {@link DirectoryReader#openIfChanged(DirectoryReader)} is the one this
+     * searcher actually serves from, instead of opening yet another reader.
+     *
+     * @param config      Index configuration
+     * @param type        JVS Type for field resolution
+     * @param defaultLang Default language for i18n fields
+     * @param reader      Already-opened reader this searcher takes ownership of
+     */
+    private JVSLuceneSearcher(IndexConfig config, Type type, String defaultLang, DirectoryReader reader) {
         this.config = config;
         this.type = type;
         this.defaultLang = defaultLang != null ? defaultLang : "en";
         this.analyzer = config.getDefaultAnalyzer();
-        this.reader = DirectoryReader.open(config.getDirectory());
+        this.reader = reader;
         this.searcher = new IndexSearcher(reader);
         this.facetsConfig = new FacetsConfig();
-        
+
         // Configure facets
         facetsConfig.setMultiValued("identifier", true);
         facetsConfig.setMultiValued("text", true);
@@ -926,11 +941,21 @@ public class JVSLuceneSearcher implements AutoCloseable {
 
     /**
      * Refresh the reader to see new changes.
+     *
+     * <p>HITORRO-4: this used to open a new reader via
+     * {@code DirectoryReader.openIfChanged(...)} just to discard it and open
+     * yet another one inside the new {@code JVSLuceneSearcher}'s constructor
+     * -- leaking both the freshly-opened reader and the old {@link #reader}
+     * (neither was ever closed). Now the {@code newReader} actually opened
+     * here is the one the new searcher serves from, and the old reader is
+     * closed once the new one is safely in place.</p>
      */
     public JVSLuceneSearcher refresh() throws IOException {
         DirectoryReader newReader = DirectoryReader.openIfChanged((DirectoryReader) reader);
         if (newReader != null) {
-            return new JVSLuceneSearcher(config, type, defaultLang);
+            JVSLuceneSearcher refreshed = new JVSLuceneSearcher(config, type, defaultLang, newReader);
+            reader.close();
+            return refreshed;
         }
         return this;
     }
